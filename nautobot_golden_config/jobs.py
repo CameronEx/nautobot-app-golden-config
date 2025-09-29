@@ -188,6 +188,11 @@ class FormEntry:  # pylint disable=too-few-public-method
     tenant_group = MultiObjectVar(model=TenantGroup, required=False)
     tenant = MultiObjectVar(model=Tenant, required=False)
     location = MultiObjectVar(model=Location, required=False)
+    include_child_locations = BooleanVar(
+        description="Include descendant locations of any selected location(s)",
+        required=False,
+        label="Include child locations",
+    )
     rack_group = MultiObjectVar(model=RackGroup, required=False)
     rack = MultiObjectVar(model=Rack, required=False)
     role = MultiObjectVar(model=Role, required=False)

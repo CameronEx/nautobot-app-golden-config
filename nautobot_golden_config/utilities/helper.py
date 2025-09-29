@@ -15,7 +15,7 @@ from jinja2.sandbox import SandboxedEnvironment
 from lxml import etree
 from nautobot.core.utils.data import render_jinja2
 from nautobot.dcim.filters import DeviceFilterSet
-from nautobot.dcim.models import Device
+from nautobot.dcim.models import Device, Location
 from nautobot.extras.choices import DynamicGroupTypeChoices
 from nautobot.extras.models import Job
 from nornir_nautobot.exceptions import NornirNautobotException
@@ -57,6 +57,9 @@ def get_job_filter(data=None):
     # Translate instances from FIELDS set to list of primary keys
     for field in FIELDS_PK:
         if data.get(field):
+            # If including child locations, defer applying location filter here.
+            if field == "location" and data.get("include_child_locations"):
+                continue
             query[field] = data[field].values_list("pk", flat=True)
 
     # Translate instances from FIELDS set to list of names
@@ -87,17 +90,31 @@ def get_job_filter(data=None):
 
     devices_filtered = DeviceFilterSet(data=query, queryset=base_qs)
 
-    if not devices_filtered.qs.exists():
+    # If requested, include descendants of selected locations
+    if data.get("include_child_locations") and data.get("location"):
+        selected_locations = list(data["location"])  # QuerySet of Location
+        all_locations = set()
+        for loc in selected_locations:
+            # Use Nautobot's tree utilities (descendants()) and include the location itself
+            for descendant in loc.descendants():
+                all_locations.add(descendant.pk)
+            all_locations.add(loc.pk)
+        # Apply location filtering with expanded set
+        final_qs = devices_filtered.qs.filter(location__in=Location.objects.filter(pk__in=all_locations))
+    else:
+        final_qs = devices_filtered.qs
+
+    if not final_qs.exists():
         raise NornirNautobotException(
             "`E3016:` The provided job parameters didn't match any devices detected by the Golden Config scope. Please check the scope defined within Golden Config Settings or select the correct job parameters to correctly match devices."
         )
-    devices_no_platform = devices_filtered.qs.filter(platform__isnull=True)
+    devices_no_platform = final_qs.filter(platform__isnull=True)
     if devices_no_platform.exists():
         raise NornirNautobotException(
             f"`E3017:` The following device(s) {', '.join([device.name for device in devices_no_platform])} have no platform defined. Platform is required."
         )
 
-    return devices_filtered.qs
+    return final_qs
 
 
 def null_to_empty(val):
